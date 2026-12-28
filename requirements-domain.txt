@@ -1,0 +1,1 @@
+# 工具运行时仅使用标准库及主依赖已锁定的 FastAPI、SQLAlchemy、Pydantic 和 HTTPX。
