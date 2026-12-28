@@ -17,7 +17,9 @@ def run(page: Page, shot: Callable[[str], None]) -> None:
     expect(page.locator("header").get_by_text("离线模式", exact=True)).to_be_visible()
     expect(page.get_by_role("heading", name="最近运行")).to_be_visible()
     page.wait_for_timeout(750)
-    page.get_by_role("button", name="多工具协作").click()
+    # 联动工作台不会把任何店铺商品预设成演练商品，主动选择本次已授权的验收 SKU。
+    page.get_by_label("商品编码").fill("TRAVEL-01")
+    page.get_by_label("咨询问题").press_sequentially("指南有几份，能看图片和讲解视频吗，今天多少钱？", delay=50)
     message = page.get_by_label("咨询问题").input_value()
     assert "指南" in message and "视频" in message
     page.wait_for_timeout(1_450)

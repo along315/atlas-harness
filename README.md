@@ -2,13 +2,13 @@
 
 记录一次咨询里模型选了什么工具、工具返回了哪些证据，以及何时需要停止重试或转人工。工具的执行权限和预算在服务端检查。
 
-[查看实机操作视频 · 24.4 秒](docs/media/walkthrough.mp4)　[快速启动](docs/QUICKSTART.md)　[接口清单](docs/API.md)　[工程实现](docs/ENGINEERING.md)　[验收记录](docs/VERIFICATION.md)
+[查看实机操作视频 · 23.0 秒](docs/media/walkthrough.mp4)　[五轮复审与复验](docs/RELEASE.md)　[快速启动](docs/QUICKSTART.md)　[接口清单](docs/API.md)　[工程实现](docs/ENGINEERING.md)　[验收记录](docs/VERIFICATION.md)
 
 ![工具运行时的操作工作台](docs/media/overview.png)
 
 ## 运行自己的实例
 
-需要 Linux、Bash、Docker Engine 和 Compose 插件、Buildx、Python 3、OpenSSL、GNU coreutils 与 flock。使用能读取此私有仓库的 GitHub 账号。Docker 会构建前后端并准备 PostgreSQL，首次启用 CLI 时会下载本地模型。无需在宿主机安装 Node 或单独维护 PostgreSQL。
+需要 Linux、Bash、Docker Engine 和 Compose 插件、Buildx、Python 3、OpenSSL、GNU coreutils 与 flock。公开仓库可以直接克隆。Docker 会构建前后端并准备 PostgreSQL，首次启用 CLI 时会下载本地模型。无需在宿主机安装 Node 或单独维护 PostgreSQL。
 
 ```bash
 git clone https://github.com/along315/atlas-harness.git
@@ -21,18 +21,26 @@ curl -fsS http://127.0.0.1:8614/health
 
 打开 [本机工作台](http://127.0.0.1:8614/)，使用刚创建的账号和交互输入的口令登录。默认仅监听回环地址。远程部署需要 HTTPS 代理，按[正式部署与恢复](docs/QUICKSTART.md)初始化。
 
-### 从空库录入本店资料
+## 验证一条商品说明在发布和下架后是否生效
 
-仅启动本仓就可以维护商品和文字知识。正式实例使用自己创建的管理员，跳过演示样本。登录后打开「工具注册表」，检查知识来源为本地。若配置了 P02，知识在 P02 维护。
-
-1. 在「商品与知识」登记商品。示例编码为 `PACK-ORCHID`，名称为「兰花养护手册」。店铺取自登录身份。
-2. 选择「新增知识」，将匹配问题填为「兰花休眠期如何浇水？」，引用正文填为「请翻到手册附录中的浇水对照表。」。检查内容后勾选「已审核并发布此版本」并保存。未勾选的草稿不会参与检索。
-3. 点击「带入调试」核对商品和问题，再点击「开始运行」。在「来源引用」查看引用编号、正文和版本。[查看一次本地运行结果](docs/media/local-answer.png)。示例截图用离线规则执行，默认本地 CLI 的工具选择取决于模型。
-4. 选择「修订」更新正文并重新发布，在「版本记录」核对前后两版。修订时取消发布并保存即可下架该条知识。「编辑商品」取消「启用此商品」可停用整件商品。已结束运行保留原引用。
-
-![空库登记商品后查看两版知识记录](docs/media/local-catalog.png)
+1. 管理员在「工具注册表」核对知识来源。本地模式进入「商品与知识」，登记 `GARDEN-PASS`（植物园通行证）。若启用了 P02，请在同店、同商品下发布资料，并核对服务间授权。
+2. 本地选择「新增知识」，匹配问题填“植物园通行证如何激活？”，正文填“在植物园入口扫码激活。”。先保存草稿，核对后修订并勾选「已审核并发布此版本」再保存。
+3. 用「带入调试」确认商品与问题，点击「开始运行」。在工具步骤看知识查询结果，在「来源引用」核对正文和版本。回到「商品与知识」选「修订」，取消发布后保存，在「版本记录」核对两次状态变化。
+4. 在「运行调试」填回原问题和编码，清空会话编号再运行。若这是唯一的知识，离线规则会转人工，旧运行仍保留原引用。默认 CLI 自行选择工具，核对本次检索未再返回下架正文。播放媒体还需 P08 已发布素材。
 
 [本地管理接口、审核和检索规则](docs/ENGINEERING.md#本地商品与知识管理) · [对端授权与故障处理](docs/ENGINEERING.md#调用与授权)
+
+## 商品专家与经验归纳
+
+示范可以交给模型归纳，形成可检查的商品级经验。发布、撤销、引用与运行轨迹按店铺和版本留证。
+
+独立本地资料和跨仓工具要分别验收。第三方执行权限、实际延时及预算由部署方设置。
+
+[业务复核](docs/BUSINESS_REVIEW.md) · [页面复核](docs/FRONTEND_REVIEW.md) · [部署与账号](docs/DEPLOYMENT_REVIEW.md) · [升级和回退](docs/UPGRADE.md) · [就绪检查](docs/READINESS.md)
+
+下图来自本机 HTTPS 配置，使用独立空库创建管理员后登录。没有导入演练数据。部署时先用 `/health` 确认进程存活，再检查 `/ready` 和管理员接口 `/api/admin/readiness`。上游凭据及模型效果另行验收。
+
+![工具运行时首次登录](docs/media/production.png)
 
 ## 复现视频中的案例
 
@@ -48,7 +56,7 @@ curl -fsS http://127.0.0.1:8614/health
 
 用 `admin-a` 和刚设置的样本口令登录。B 店账号为 `admin-b`，两店数据彼此隔离。以下操作使用合成样本，完整媒体验收需先完成上面的联调配置。
 
-1. 确认顶部显示「离线模式」，在「运行调试」选择「多工具协作」，提交含指南、图片、讲解视频和报价的组合问题。
+1. 确认顶部显示「离线模式」，在「运行调试」输入商品编码 `TRAVEL-01` 及组合问题，提交含指南、图片、讲解视频和报价的组合问题。
 2. 查看运行结果与独立报价标记，在「执行瀑布」选择另一项工具，核对参数、执行方式和观察结果，再切换到「来源引用」，核实知识、图片、视频和报价引用四类证据。
 3. 进入「运行记录」按本次运行编号定位，重新打开问题，展开「请求标识与模型」确认编号一致。
 
@@ -83,6 +91,10 @@ HARNESS_PROVIDER 可切换 cli、appkey、gateway、ark 或 offline，缺省跟�
 
 | 命令 | 作用 |
 |---|---|
+| `./scripts/verify-release.sh fresh` | 用正式配置从版本 SQL 建立独立空库，检查两店权限、会话与本仓业务 |
+| `./scripts/verify-release.sh upgrade` | 通过 Git 历史恢复上版结构，带数据升级并执行相同检查 |
+| `./scripts/atlas.sh account create editor shop-a operator 运营` | 交互创建独立岗位账号 |
+| `./scripts/atlas.sh account revoke editor shop-a operator` | 撤销该账号已有会话 |
 | `./scripts/atlas.sh config` | 校验配置，不输出完整密钥 |
 | `./scripts/atlas.sh test` | 构建页面并在隔离容器中运行后端测试 |
 | `./scripts/atlas.sh logs app` | 查看近期应用日志 |

@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from .core import Actor, SessionLocal, audit
 from .harness_catalog import find_product
+from .harness_learning import arbitrate, semantic_messages
+from .harness_playbooks import active_policy
 from .harness_providers import Call, Decision, ProviderFailure, intents, provider_for, transcript
 from .harness_store import Demonstration, Reference, Run, Ticket, now, uid
 from .harness_tools import Context, IDENTIFIER, NOTES, Observation, REGISTRY, invoke, parse, safety
@@ -98,6 +100,11 @@ def current_sources(session: Session, run: Run) -> bool:
             Reference.shop_id == run.shop_id, Reference.product_id == run.product_id,
             Reference.id.in_(local), Reference.approved.is_(True)).with_for_update()).all()
         if dict(refs) != local:
+            return False
+    # 与审批保持商品、总纲、示范的一致加锁顺序。已撤回的处置原则也不能影响在途答复。
+    if run.config.get("playbook_version"):
+        version, _ = active_policy(session, run.shop_id, run.product_id, lock=True)
+        if version != run.config["playbook_version"]:
             return False
     if advice:
         demos = session.execute(select(Demonstration.id, Demonstration.active_version).where(
@@ -268,14 +275,23 @@ class Runner:
             self.record(Prepared(uid(), "safety", {"stage": stage}), result, start, duration, False)
             raise Limit("unsafe" if result.code == "unsafe" else "safety_unavailable")
 
-    def decide(self) -> Decision | None:
-        """无额外参数，预扣模型额度并返回 Decision 或重试标志 None，耗尽抛 Limit，失权抛 Stopped。"""
+    def decide(self, candidates: tuple[dict, ...] = ()) -> Decision | None:
+        """按可选示范字典元组执行语义或工具决策，返回 Decision 或重试标志 None，耗尽抛 Limit，失权抛 Stopped。"""
         run = self.run
         if run.model_steps >= self.limits["max_steps"]:
             raise Limit("step_limit")
-        messages = transcript(run)
+        policy = ""
+        if run.config.get("playbook_version"):
+            with SessionLocal() as session:
+                version, summary = active_policy(session, run.shop_id, run.product_id)
+            if version != run.config["playbook_version"]:
+                raise Limit("source_changed")
+            policy = "硬规则优先，以下已审总纲优先于个例，仅用于判断处置场景。\n" + summary + "\n"
+        messages = semantic_messages(run.message, candidates, policy) if candidates else transcript(run)
+        if not candidates and policy:
+            messages[0]["content"] += policy
         # 无供应商分词器时以序列化字节数保守预留。实际返回计量更高时按较大值补扣。
-        estimate = len(json.dumps([messages, self.declarations], ensure_ascii=False).encode())
+        estimate = len(json.dumps([messages, [] if candidates else self.declarations], ensure_ascii=False).encode())
         available = self.limits["max_tokens"] - run.tokens - estimate
         if available <= 0:
             raise Limit("token_limit")
@@ -286,12 +302,16 @@ class Runner:
         timeout = min(self.guard(), self.limits["model_timeout_ms"])
         remaining = dict(timeout_ms=timeout, tokens=available, retries=self.limits["max_retries"] - run.retries,
                          steps=self.limits["max_steps"] - run.model_steps, calls=self.limits["max_calls"] - run.tool_calls)
-        job = submit(self.provider.decide, messages, self.declarations, remaining)
+        if candidates:
+            job = submit(arbitrate, run.config, self.me, messages, len(candidates), remaining)
+        else:
+            job = submit(self.provider.decide, messages, self.declarations, remaining)
         result, elapsed = self.collect({"model": job}, timeout)["model"]
         # 预算预留和供应商实报分列，缺少计量时不能据此推断费用为零。
         measured = result.tokens if isinstance(result, Decision) and result.tokens > 0 else None
         run.config.setdefault("usage", []).append(dict(
             step=run.model_steps, elapsed_ms=elapsed, provider_tokens=measured,
+            purpose="semantic" if candidates else "actions",
             budget_units=max(estimate, measured or 0),
             status="ok" if isinstance(result, Decision) else result.code,
         ))
@@ -338,6 +358,18 @@ class Runner:
         self.persist()
         return prepared
 
+    def resolve(self, candidates: tuple[dict, ...]) -> Observation:
+        """用候选字典元组请求语义确认，返回仅含获选已审正文的 Observation，预算、模型或租约失败抛 Limit 或 Stopped。"""
+        # 只接受对本轮只读快照的编号引用。即使模型另有措辞，也没有直接产出客户答复的通道。
+        decision = self.decide(candidates)
+        while decision is None:
+            decision = self.decide(candidates)
+        if not decision.selection:
+            return Observation("no_match")
+        chosen = candidates[decision.selection - 1]
+        return Observation("ok", (dict(id=chosen["id"], kind="experience", version=chosen["version"],
+                                       product_id=self.run.product_id, text=chosen["answer"]),))
+
     def batch(self, items: list[Prepared]) -> None:
         """调度相互独立的 Prepared 列表，无返回，拒绝、转人工或失权抛 Limit、Stopped。"""
         run = self.run
@@ -346,8 +378,9 @@ class Runner:
         for item in items:
             if not item.error:
                 tool = REGISTRY[item.name]
-                if tool.dependency and not any(s["tool"] == tool.dependency and s["code"] == "no_match"
-                                               for s in run.steps):
+                # 仅最近一次成功的空检索可解锁示范。更早的空结果不能掩盖当前知识服务故障。
+                if tool.dependency and next((s["code"] for s in reversed(run.steps)
+                                             if s["tool"] == tool.dependency), None) != "no_match":
                     item.error = Observation("dependency")
                 if tool.dependency and any(s["kind"] == "knowledge" for s in run.sources):
                     item.error = Observation("dependency")
@@ -361,6 +394,18 @@ class Runner:
         # 结果依据标识取回，观察按声明顺序入库，可逆序完成且单项异常不吞掉其他结果。
         for item in items:
             result, duration = results[item.id]
+            if item.name == "search_experience" and result.code in {"ok", "no_match"}:
+                run.config["experience_mode"] = "lexical" if run.config["provider"] == "offline" else "semantic"
+            if result.candidates:
+                try:
+                    result = self.resolve(result.candidates)
+                except Limit as failure:
+                    self.record(item, Observation(str(failure)), start, self.elapsed() - start, False)
+                    raise
+                duration = self.elapsed() - start
+                if result.code == "no_match":
+                    # 模型已明确拒绝候选，不能反复抽样直到命中或由其他素材掩盖不确定性。
+                    stop = "no_source"
             self.record(item, result, start, duration, len(jobs) > 1 and item.id in jobs)
             # 同一并发组内安全拒绝优先级最高，不能被普通预算故障覆写。
             if result.code in {"forbidden", "unsafe"} or (result.code == "retry_limit" and not stop):
@@ -399,6 +444,8 @@ class Runner:
             self.guard()
         except Limit as stop:
             code = str(stop)
+            # 模型未能最终确认、主动转接或预算耗尽时，不把在途专家意见当成已确认结论。
+            run.sources = [source for source in run.sources if source["kind"] != "experience"]
             status, reason, answer = render(run, code)
             # 非正常结束时也不能绕过出站风控；总时限到达时只允许固定保守文案。
             if code in {"deadline", "token_limit", "unsafe", "forbidden", "safety_unavailable"}:

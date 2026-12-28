@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .core import Actor, Base, audit, db, require
 from .harness_experts import Input, PRODUCT_PATTERN
-from .harness_providers import EXAMPLES, config
+from .harness_providers import config
 from .harness_store import Reference, UNSAFE, iso, now, scrub, terms, uid
 
 router = APIRouter(prefix="/local/products")
@@ -273,6 +273,16 @@ def history(product_id: str, reference_id: str, session: Store, me: Admin, offse
     return {"items": [edition_view(item) for item in rows[:limit]], "more": len(rows) > limit}
 
 
+def topic(text: str, title: str = "") -> set[str]:
+    """从 text（问句字符串）去除当前商品名 title（字符串）、请求语及数量结构，返回双字主题集合，无业务异常。"""
+    # 商品由已鉴权的目录确定。只去掉本商品全称，保留其他商品实体，避免把串品问题归入当前问答。
+    if title:
+        text = text.replace(title, "")
+    text = re.sub(r"^(?:请|麻烦|能否|想|帮忙)*(?:告诉我|问一下|介绍一下|咨询一下|了解一下|请问|问问)", "", text.strip())
+    cleaned = re.sub(r"(?:里面|其中)?(?:附带|附送|包含|包括|有|附)?(?:多少|几|[一二两三四五六七八九十]+)(?:份|册|本|件|个)", "", text)
+    return terms(cleaned)
+
+
 def match_reference(session: Session, shop: str, product: str, query: str) -> Reference | None:
     """在 session（Session）中用 shop、product、query（三个字符串）匹配已审问题，返回 Reference 或 None，查询错误向上传递。"""
     # 同店同商品先精确匹配，避免长问题共用前八十个词时被候选截断或选中别的回答。
@@ -287,22 +297,25 @@ def match_reference(session: Session, shop: str, product: str, query: str) -> Re
             ReferenceTerm.shop_id == shop, ReferenceTerm.product_id == product, ReferenceTerm.term.in_(words),
         ).group_by(ReferenceTerm.reference_id).order_by(func.count().desc(), ReferenceTerm.reference_id).limit(30)).all()
         if candidates:
-            rows = session.execute(select(Reference, ReferenceEdition.question).join(ReferenceEdition, and_(
+            rows = session.execute(select(Reference, ReferenceEdition.question).outerjoin(ReferenceEdition, and_(
                 ReferenceEdition.reference_id == Reference.id, ReferenceEdition.version == Reference.version,
                 ReferenceEdition.shop_id == Reference.shop_id,
             )).where(Reference.shop_id == shop, Reference.product_id == product, Reference.approved.is_(True),
                      Reference.kind == "knowledge", Reference.id.in_(candidates)).order_by(Reference.id))
+            selected = find_product(session, shop, product)
+            title = selected.title if selected else ""
+            parts = [topic(part, title) for part in re.split(r"[？?，,。！!；;]", query)]
             best, match = 0.0, None
             for row, question in rows:
-                indexed = terms(question)
-                score = 2 * len(indexed & words) / (len(indexed) + len(words))
+                # 历史系统可能只更新了正文版本。此时必须由倒排命中且正文含主题，不能靠业务键猜测。
+                indexed = terms(question or row.text)
+                score = 2 * len(indexed & words) / max(1, len(indexed) + len(words))
+                # 多意图问题按分句比对实体，数量问法和语序变化不能让“包含”等泛词直接命中任意商品。
+                subject = topic(question or row.text, title)
+                if subject and subject in parts:
+                    score = max(score, 0.95)
                 if score >= 0.56 and score > best:
                     best, match = score, row
             if match:
                 return match
-    # 仅历史种子的固定业务键支持多工具复合样例。管理员录入和修订后的知识一律按问题匹配。
-    if any(word in query.lower() for word in EXAMPLES["knowledge"]):
-        return session.scalar(select(Reference).where(
-            Reference.shop_id == shop, Reference.product_id == product, Reference.kind == "knowledge",
-            Reference.key == "guide", Reference.approved.is_(True)))
     return None

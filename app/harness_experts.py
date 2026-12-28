@@ -1,6 +1,7 @@
 """专家示范的起草、归纳、审核、回退与按场景检索。"""
 from __future__ import annotations
 
+import os
 import re
 from typing import Literal
 
@@ -151,9 +152,22 @@ def detail(demo_id: str, session: Session = Depends(db), me: Actor = Depends(sta
 @router.post("/demonstrations")
 def create_example(data: ExampleInput, session: Session = Depends(db), me: Actor = Depends(staff)) -> dict:
     """以 ExampleInput、Session 和 Actor 创建示范并关联工单，返回详情字典，冲突或违规抛 409、422。"""
+    # 工单编号不能代替商品授权。正式录入必须明确声明商品，随后仍须复查本店目录或工单归属。
+    if os.getenv("ATLAS_ENV") == "production" and "product_id" not in data.model_fields_set:
+        raise HTTPException(422, "正式示范必须明确填写本店商品编号")
     question, answer, reason = map(scrub, (data.question, data.answer, data.reason))
     if not safe_advice(answer) or UNSAFE.search(question + reason) or not terms(question):
         raise HTTPException(422, "示范仅可提供安全处置建议，不能包含敏感信息或替代业务规则")
+    # 延迟导入避免目录请求模型与示范模型互相初始化。纯对端部署的首条示范必须来自本店工单。
+    from .harness_catalog import find_product
+    from .harness_providers import config
+    product = find_product(session, me.shop_id, data.product_id, lock=True)
+    if not product or not product.enabled:
+        remote = config(me)["knowledge"] == "peer"
+        known = remote and (data.ticket_id or session.scalar(select(Demonstration.id).where(
+            Demonstration.shop_id == me.shop_id, Demonstration.product_id == data.product_id).limit(1)))
+        if not known:
+            raise HTTPException(404, "未找到本店可用于示范的商品")
     demo_id = uid()
     if data.ticket_id is not None:
         # 仅允许本店、同一商品、尚未结单的记录被原子领取，后到的编辑者复用已有结果。

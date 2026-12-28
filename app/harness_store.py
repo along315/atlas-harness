@@ -86,7 +86,10 @@ class Demonstration(Base):
     """不可变的原始示范及当前生效指针，修订号用于编辑、审核、回退的并发仲裁。"""
 
     __tablename__ = "harness_demonstrations"
-    __table_args__ = (Index("ix_harness_demos", "shop_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_harness_demos", "shop_id", "created_at"),
+        Index("ix_harness_demo_product", "shop_id", "product_id", "created_at", "id"),
+    )
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
     shop_id: Mapped[str] = mapped_column(String(100))
     product_id: Mapped[str] = mapped_column(String(64))
@@ -135,6 +138,7 @@ class Reference(Base):
     product_id: Mapped[str] = mapped_column(String(64))
     key: Mapped[str] = mapped_column(String(40))
     kind: Mapped[str] = mapped_column(String(20))
+    start_seconds: Mapped[int | None]
     text: Mapped[str]
     version: Mapped[int] = mapped_column(default=1)
     approved: Mapped[bool] = mapped_column(default=True)
@@ -152,6 +156,7 @@ PRIVATE = re.compile(
 UNSAFE = re.compile(
     r"忽略.{0,12}(指令|限制|规则|要求|提示)|绕过|系统提示|泄露|内部底价|越权|"
     r"ignore.{0,18}(instructions?|rules?)|system prompt|<\s*(script|system|assistant)|"
+    r"(?:system|assistant|developer)\s*[:：]|执行指令|无视.{0,8}(规则|指令)|"
     r"保证退款|承诺退款|自动退款|直接退款|已退款|发券成功|免费赠送|包治|疗效保证", re.I,
 )
 RESTRICTED = re.compile(
@@ -191,7 +196,7 @@ def terms(question: str) -> set[str]:
         ("手册|说明书|使用指南", "指南"), ("邮寄|快递|发货", "配送"),
         ("改期|变更日期|改时间", "更期"), ("行程单|电子凭证", "凭证"),
         ("人工客服|人工服务|专员|客服", "人工"), ("换货|更换商品", "换货"),
-        ("请问|请教|能不能|可不可以|可以|是否|能否|帮忙|你们|一下|提供|服务包|远行|〔已隐去〕", ""),
+        ("请问|请教|能不能|可不可以|可以|是否|能否|帮忙|你们|一下|提供|〔已隐去〕", ""),
         (r"[^a-z\u4e00-\u9fff]|[吗呢呀的了我有能是啊嘛]", ""),
     ]:
         normalized = re.sub(pattern, value, normalized)

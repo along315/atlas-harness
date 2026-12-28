@@ -45,3 +45,9 @@
 }
 /* 毫秒精度下耗时为零的调用只绘制起点，避免为其虚构持续时间。 */
 [data-product=harness] .zero-mark { flex: none; width: 2px; height: 14px; background: var(--series-1); }
+
+/* 总纲保留完整段落和逐条示范引用，窄屏下长编号可在来源区内换行。 */
+[data-product="harness"] .book-copy { white-space: pre-wrap; line-height: 1.9; color: var(--ink); margin: 10px 0; }
+[data-product="harness"] .book-source { margin-block: 6px; }
+[data-product="harness"] .book-source .link { text-align: left; overflow-wrap: anywhere; }
+[data-product="harness"] .book-source .inset { margin-block: 8px; }

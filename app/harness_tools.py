@@ -16,6 +16,7 @@ from .core import Actor, SessionLocal, peer
 from .harness_experts import Input, PRODUCT_PATTERN, find_experience
 from .harness_catalog import find_product, match_reference
 from .harness_providers import Call, intents
+from .harness_learning import examples
 from .harness_store import Reference, Run, UNSAFE, scrub
 
 READ_ROLES = frozenset({"visitor", "service", "agent", "operator", "reviewer", "admin"})
@@ -48,6 +49,7 @@ class Observation:
 
     code: str
     sources: tuple[dict, ...] = ()
+    candidates: tuple[dict, ...] = ()
 
     @property
     def status(self) -> str:
@@ -208,8 +210,8 @@ def lookup(ctx: Context, media: bool) -> Observation:
             if UNSAFE.search(ref.text) or "〔已隐去〕" in scrub(ref.text):
                 return Observation("unsafe")
             entry = dict(id=ref.id, text=ref.text, product_id=ref.product_id, kind=ref.kind, version=ref.version)
-            if ref.kind == "video":
-                entry["start_seconds"] = 125
+            if ref.kind == "video" and ref.start_seconds is not None:
+                entry["start_seconds"] = ref.start_seconds
             result.append(entry)
     return sources_result(result)
 
@@ -227,6 +229,9 @@ def assets(ctx: Context) -> Observation:
 def experience(ctx: Context) -> Observation:
     """接收 Context 查询已生效专家处置建议，返回 Observation，数据库失败抛 SQLAlchemyError。"""
     with SessionLocal() as session:
+        if ctx.config["provider"] != "offline":
+            cases = tuple(examples(session, ctx.me.shop_id, ctx.product, ctx.query))
+            return Observation("ok" if cases else "no_match", candidates=cases)
         return sources_result(find_experience(session, ctx.me.shop_id, ctx.product, ctx.query))
 
 

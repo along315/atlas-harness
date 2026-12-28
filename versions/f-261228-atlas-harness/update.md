@@ -15,8 +15,8 @@ python -m app.schema_check
 
 ## 业务初始化与升级
 
-正式空库创建本店管理员后，可通过「商品与知识」登记商品、发布和撤下知识，并将问题带入调试。详见[本地商品与知识管理](../../docs/ENGINEERING.md#本地商品与知识管理)。独立演示只提供媒体索引，复现录屏中的知识、图片和可播放视频需按[跨服务联调说明](https://github.com/along315/atlas-advisor/tree/f-261228-atlas-advisor/integration)配置 P02、P08。
+示范可以交给模型归纳，形成可检查的商品级经验。发布、撤销、引用与运行轨迹按店铺和版本留证。独立本地资料和跨仓工具要分别验收。第三方执行权限、实际延时及预算由部署方设置。
 
-本次为首个独立版本，没有生产数据回填。测试样本通过 `app.bootstrap --seed` 在受控空库中生成。真实账号和口令不随脚本分发。保留原版本与业务卷，升级前运行备份并在新卷恢复验证。发生不兼容时停止写入，在隔离恢复实例上核对账号、店铺、角色、文件和未完成任务，确认后再切换流量。
+从 `0cc3a4aece` 更新时，先在隔离副本执行 `./scripts/verify-release.sh upgrade`。具体见[数据迁移与回退](../../docs/UPGRADE.md)。更新后需重新登录。首次运行自己的商品请按 [README](../../README.md) 操作，合成样本只允许独立演练空库。
 
-[接口结构](../../docs/API.md) · [实测与限制](../../docs/VERIFICATION.md)
+[接口结构](../../docs/API.md) · [业务复核](../../docs/BUSINESS_REVIEW.md) · [页面复核](../../docs/FRONTEND_REVIEW.md) · [实测与限制](../../docs/VERIFICATION.md)

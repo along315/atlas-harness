@@ -5,7 +5,7 @@ import { Reading, date, post, useAction, useResource, type List } from './Runtim
 type Ticket = { id: string; run_id: string; product_id: string; question: string; reason: string; status: string; created_at: string; demonstration_id: string | null }
 type Version = { version: number; summary: string; status: string; manual: boolean; created_at: string; reviewer: string | null }
 type Demo = { id: string; question: string; answer: string; reason: string; product_id: string; ticket_id: string | null; revision: number; active_version: number | null; versions: Version[]; created_at: string }
-type Props = { page: string; setPage: (page: string) => void; ticketId: string; review: boolean; openRun: (id: string) => void }
+type Props = { openBook:(code:string)=>void; page: string; setPage: (page: string) => void; ticketId: string; review: boolean; openRun: (id: string) => void }
 const causes: Record<string, string> = {
   no_source:'没有可核实的资料', human:'主动转人工', handoff:'已申请转人工处理', step_limit:'决策步数耗尽', call_limit:'工具调用预算耗尽',
   retry_limit:'重试次数已用完', token_limit:'令牌预算耗尽', deadline:'超过总执行时间', timeout:'工具超时', unsafe:'触发安全策略',
@@ -35,7 +35,7 @@ function Create({ ticket, created }: { ticket?: Ticket; created: (id: string) =>
   }
   return <form className="stack" onSubmit={submit}>
     <h2><NotebookPen size={18}/> {ticket ? '补录专家示范' : '新增专家示范'}</h2>
-    <label>商品编码<input name="product" required defaultValue={ticket?.product_id ?? ''} readOnly={!!ticket} maxLength={64}/></label>
+    <label>商品编码<input name="product" required defaultValue={ticket?.product_id ?? ''} pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}" readOnly={!!ticket} maxLength={64}/></label>
     <label>问题<textarea name="question" minLength={2} maxLength={800} required defaultValue={ticket?.question} readOnly={!!ticket} rows={2}/></label>
     <label>参考答案<textarea name="answer" minLength={2} maxLength={600} required rows={3} placeholder="输入可复用的答复，不包含报价或敏感信息"/></label>
     <label>示范原因<textarea name="reason" minLength={2} maxLength={400} required rows={2} placeholder="说明如何判断和处理同类问题"/></label>
@@ -44,7 +44,7 @@ function Create({ ticket, created }: { ticket?: Ticket; created: (id: string) =>
 }
 
 /** 管理示范的历史版本、人工修订和审核。参数为示范编号、审核权限与列表刷新函数，返回详情，错误由操作提示呈现。 */
-function Versions({ id, review, reload }: { id: string; review: boolean; reload: () => void }) {
+function Versions({ id, review, reload, openBook }: { openBook:(code:string)=>void; id: string; review: boolean; reload: () => void }) {
   const path = '/api/demonstrations/' + encodeURIComponent(id)
   const detail = useResource<Demo>(path)
   const demo = detail.data
@@ -53,12 +53,19 @@ function Versions({ id, review, reload }: { id: string; review: boolean; reload:
   const blocked = action.busy || detail.loading || !!detail.error
   /** 刷新当前详情与队列。无参数、返回值和异常。 */
   function refresh() { detail.refresh(); reload() }
+  /** 查看同商品总纲。无参数、返回值及异常。 */
+  function book() { if (demo) openBook(demo.product_id) }
   /** 提交带乐观锁的操作。参数为路径片段、请求对象和操作说明字符串，无返回值，接口错误由提示区捕获。 */
   function update(route: string, body: object, message: string) {
     /** 使用编辑时快照，避免别人审核后被旧草稿覆盖。无参数，返回 Promise<void>，接口错误向上传递。 */
     async function save() {
-      await post(path + route, { revision: demo?.revision, ...body })
-      setDraft(undefined); refresh()
+      try {
+        await post(path + route, { revision: demo?.revision, ...body })
+        setDraft(undefined)
+      } finally {
+        // 同事已审核或响应丢失时回读修订，保留尚未提交成功的人工编辑。
+        refresh()
+      }
     }
     void action.run(save, message)
   }
@@ -84,7 +91,7 @@ function Versions({ id, review, reload }: { id: string; review: boolean; reload:
     /** 切换到曾经批准的版本。无参数、返回值和异常。 */
     function rollback() { update('/review', { decision:'rollback', version:item.version }, '已回退到 v' + item.version + '。') }
     return <li key={item.version} className={active ? 'success' : ''}>
-      <div className="between"><div className="row"><strong>v{item.version} · {item.manual ? '人工修订' : '自动归纳'}</strong>
+      <div className="between"><div className="row"><strong>v{item.version} · {item.manual ? '人工修订' : '规则摘编'}</strong>
         <span className={'badge ' + (active ? 'success' : item.status === 'draft' ? 'warning' : 'neutral')}>{active ? '生效中' : labels[item.status] ?? item.status}</span></div>
         <small>{date(item.created_at)}</small></div>
       <p className="prose">{item.summary}</p>{item.reviewer && <small>审核人 · {item.reviewer}</small>}
@@ -100,6 +107,8 @@ function Versions({ id, review, reload }: { id: string; review: boolean; reload:
     <div className="between"><h2>{demo.question}</h2><button className="small" onClick={refresh} disabled={blocked && !detail.error}><RefreshCw/>重新读取</button></div>
     <div className="inset"><small>参考答案 · {demo.product_id}</small><p>{demo.answer}</p><small>示范原因</small><p>{demo.reason}</p>
       {demo.ticket_id && <small>工单 · {demo.ticket_id}</small>}</div>
+    <div className="between"><small>示范修订 {demo.revision} · {demo.active_version?'当前生效 v'+demo.active_version:'暂无生效版本'}</small>
+      <button className="small" disabled={blocked || !!draft} onClick={book}>查看商品总纲<ChevronRight/></button></div>
     <div className="between"><strong><GitBranch size={16}/> 归纳版本</strong>
       {!draft && <div className="actions"><button className="small" disabled={blocked} onClick={generate}>重新归纳</button>
         <button className="small" disabled={blocked} onClick={edit}><NotebookPen/>人工修订</button></div>}</div>
@@ -112,7 +121,7 @@ function Versions({ id, review, reload }: { id: string; review: boolean; reload:
 }
 
 /** 管理专家协作队列。参数为当前页面、定位工单、权限和跳转方法，返回按业务状态筛选的双栏工作区，无异常。 */
-export function Expertise({ page, setPage, ticketId, review, openRun }: Props) {
+export function Expertise({ openBook, page, setPage, ticketId, review, openRun }: Props) {
   const tickets = page === '转人工工单'
   const [chosen, setChosen] = useState(ticketId)
   const [query, setQuery] = useState('')
@@ -124,9 +133,9 @@ export function Expertise({ page, setPage, ticketId, review, openRun }: Props) {
   if (page !== lastPage) { setLastPage(page); setOffset(0); setQuery(''); setFilter(''); if (tickets) setChosen(ticketId); else if (!linked) setChosen(''); setLinked(false) }
   const list = useResource<List<Ticket | Demo>>((tickets ? '/api/tickets' : '/api/demonstrations') + '?limit=31&offset=' + offset + (tickets && filter ? '&status=' + filter : ''))
   /** 向前翻页。无参数、返回值和异常。 */
-  function prev() { setOffset(Math.max(0,offset-30)); setChosen('') }
+  function prev() { setOffset(Math.max(0,offset-30)); if (!tickets || chosen!==ticketId) setChosen('') }
   /** 向后翻页。无参数、返回值和异常。 */
-  function next() { setOffset(offset+30); setChosen('') }
+  function next() { setOffset(offset+30); if (!tickets || chosen!==ticketId) setChosen('') }
   /** 根据问题、商品、标识与待审状态筛选。参数为工单或示范对象，返回布尔值，无异常。 */
   function match(item: Ticket | Demo) {
     const status = 'status' in item ? item.status : item.versions[0]?.status
@@ -178,5 +187,5 @@ export function Expertise({ page, setPage, ticketId, review, openRun }: Props) {
       <div className="pagination"><button className="small" disabled={!offset || list.loading} onClick={prev}>上一页</button>
         {offset/30 + 1}<button className="small" disabled={(list.data?.items.length ?? 0)<=30 || list.loading} onClick={next}>下一页</button></div></section>
       <section className="panel">{creating ? <Create created={created}/> : current && 'run_id' in current ? ticket(current) : !tickets && demoId ?
-        <Versions id={demoId} key={demoId} review={review} reload={list.refresh}/> : <div className="empty">{tickets ? chosen ? '目标不在本页，请翻页或另选工单。' : '暂无工单可处理。' : '选择示范或新增一条专家经验。'}</div>}</section></div></>
+        <Versions openBook={openBook} id={demoId} key={demoId} review={review} reload={list.refresh}/> : <div className="empty">{tickets ? chosen ? '目标不在本页，请翻页或另选工单。' : '暂无工单可处理。' : '选择示范或新增一条专家经验。'}</div>}</section></div></>
 }

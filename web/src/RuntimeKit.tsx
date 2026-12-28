@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import { AlertCircle, ChevronRight, Layers3, LogOut, Menu, RefreshCw, Store, X, type LucideIcon } from 'lucide-react'
-import { api, logout, type User } from './api'
+import { api, ApiError, logout, type User } from './api'
 
 export type List<T> = { items: T[] }
 type Result<T> = { path: string; data?: T; error?: string; loading: boolean }
@@ -50,7 +50,11 @@ export function useResource<T>(path: string) {
     /** 保留可供核对的旧记录并提示重新获取。参数为未知异常，无返回值，无异常。 */
     function failed(reason: unknown) {
       /** 标记当前资源的错误。参数为旧资源对象，返回新状态，无异常。 */
-      function mark(old: Result<T>) { return { ...old, loading: false, error: errorText(reason) } }
+      function mark(old: Result<T>) {
+        // 权限撤销或记录已删除时立即移除旧正文，断网仅保留同一路径的可核对内容。
+        const revoked = reason instanceof ApiError && [401,403,404].includes(reason.status)
+        return {path, data:revoked ? undefined : old.data, loading:false, error:errorText(reason)}
+      }
       if (!controller.signal.aborted) setState(mark)
     }
     setState(pending)

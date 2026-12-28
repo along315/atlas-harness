@@ -68,9 +68,9 @@ CREATE TABLE harness_runs (
     UNIQUE (shop_id, user_id, request_id)
 );
 
-CREATE INDEX ix_harness_timeline ON harness_runs (shop_id, created_at);
-
 CREATE INDEX ix_harness_history ON harness_runs (shop_id, user_id, session_id, created_at);
+
+CREATE INDEX ix_harness_timeline ON harness_runs (shop_id, created_at);
 
 CREATE TABLE harness_references (
     id VARCHAR(32) NOT NULL,
@@ -78,6 +78,7 @@ CREATE TABLE harness_references (
     product_id VARCHAR(64) NOT NULL,
     key VARCHAR(40) NOT NULL,
     kind VARCHAR(20) NOT NULL,
+    start_seconds INTEGER,
     text VARCHAR NOT NULL,
     version INTEGER NOT NULL,
     approved BOOLEAN NOT NULL,
@@ -94,6 +95,14 @@ CREATE TABLE harness_local_products (
     PRIMARY KEY (shop_id, product_id)
 );
 
+CREATE TABLE harness_playbooks (
+    shop_id VARCHAR(100) NOT NULL,
+    product_id VARCHAR(64) NOT NULL,
+    revision INTEGER NOT NULL,
+    active_version INTEGER,
+    PRIMARY KEY (shop_id, product_id)
+);
+
 CREATE TABLE atlas_sessions (
     digest VARCHAR(64) NOT NULL,
     user_id VARCHAR(64) NOT NULL,
@@ -102,9 +111,9 @@ CREATE TABLE atlas_sessions (
     FOREIGN KEY(user_id) REFERENCES atlas_accounts (id) ON DELETE CASCADE
 );
 
-CREATE INDEX ix_atlas_sessions_expires ON atlas_sessions (expires);
-
 CREATE INDEX ix_atlas_sessions_user_id ON atlas_sessions (user_id);
+
+CREATE INDEX ix_atlas_sessions_expires ON atlas_sessions (expires);
 
 CREATE TABLE harness_tickets (
     id VARCHAR(32) NOT NULL,
@@ -145,6 +154,25 @@ CREATE TABLE harness_reference_terms (
     FOREIGN KEY(reference_id) REFERENCES harness_references (id)
 );
 
+CREATE TABLE harness_playbook_versions (
+    shop_id VARCHAR(100) NOT NULL,
+    product_id VARCHAR(64) NOT NULL,
+    version INTEGER NOT NULL,
+    summary VARCHAR NOT NULL,
+    examples JSON NOT NULL,
+    manual BOOLEAN NOT NULL,
+    based_on INTEGER,
+    provider VARCHAR(32) NOT NULL,
+    model VARCHAR(128) NOT NULL,
+    author VARCHAR(128) NOT NULL,
+    created_at BIGINT NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    reviewer VARCHAR(128),
+    reviewed_at BIGINT,
+    PRIMARY KEY (shop_id, product_id, version),
+    FOREIGN KEY(shop_id, product_id) REFERENCES harness_playbooks (shop_id, product_id)
+);
+
 CREATE TABLE harness_demonstrations (
     id VARCHAR(32) NOT NULL,
     shop_id VARCHAR(100) NOT NULL,
@@ -161,6 +189,8 @@ CREATE TABLE harness_demonstrations (
     UNIQUE (ticket_id),
     FOREIGN KEY(ticket_id) REFERENCES harness_tickets (id)
 );
+
+CREATE INDEX ix_harness_demo_product ON harness_demonstrations (shop_id, product_id, created_at, id);
 
 CREATE INDEX ix_harness_demos ON harness_demonstrations (shop_id, created_at);
 

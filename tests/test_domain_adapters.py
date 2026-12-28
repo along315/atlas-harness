@@ -223,8 +223,9 @@ def test_shared_adapter(client: TestClient, session: Session, monkeypatch: pytes
         """接收可执行文件名字符串，返回内存测试标识字符串，无业务异常。"""
         return "synthetic-" + name
 
-    async def synthetic_http(body: dict, deadline: float) -> dict:
-        """接收请求字典与截止时刻，模拟网络层返回候选响应字典，无业务异常。"""
+    async def synthetic_http(body: dict, deadline: float, endpoint: tuple[str, str]) -> dict:
+        """接收请求字典、截止秒数浮点值及地址与令牌元组，返回合成响应字典，路由不符抛 AssertionError。"""
+        assert endpoint == ("https://models.invalid/v1/chat/completions", "synthetic")
         seen.append(str(body))
         payload = completion("one" if len(seen) == 1 else "").json()
         payload["choices"][0]["finish_reason"] = "tool_calls" if len(seen) == 1 else "stop"
