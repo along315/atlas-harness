@@ -68,9 +68,9 @@ CREATE TABLE harness_runs (
     UNIQUE (shop_id, user_id, request_id)
 );
 
-CREATE INDEX ix_harness_history ON harness_runs (shop_id, user_id, session_id, created_at);
-
 CREATE INDEX ix_harness_timeline ON harness_runs (shop_id, created_at);
+
+CREATE INDEX ix_harness_history ON harness_runs (shop_id, user_id, session_id, created_at);
 
 CREATE TABLE harness_references (
     id VARCHAR(32) NOT NULL,
@@ -83,6 +83,15 @@ CREATE TABLE harness_references (
     approved BOOLEAN NOT NULL,
     PRIMARY KEY (id),
     UNIQUE (shop_id, product_id, key)
+);
+
+CREATE TABLE harness_local_products (
+    shop_id VARCHAR(100) NOT NULL,
+    product_id VARCHAR(64) NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY (shop_id, product_id)
 );
 
 CREATE TABLE atlas_sessions (
@@ -113,6 +122,28 @@ CREATE TABLE harness_tickets (
 );
 
 CREATE INDEX ix_harness_tickets ON harness_tickets (shop_id, created_at);
+
+CREATE TABLE harness_reference_editions (
+    reference_id VARCHAR(32) NOT NULL,
+    version INTEGER NOT NULL,
+    shop_id VARCHAR(100) NOT NULL,
+    question VARCHAR NOT NULL,
+    text VARCHAR NOT NULL,
+    approved BOOLEAN NOT NULL,
+    author VARCHAR(128) NOT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (reference_id, version),
+    FOREIGN KEY(reference_id) REFERENCES harness_references (id)
+);
+
+CREATE TABLE harness_reference_terms (
+    shop_id VARCHAR(100) NOT NULL,
+    product_id VARCHAR(64) NOT NULL,
+    term VARCHAR(40) NOT NULL,
+    reference_id VARCHAR(32) NOT NULL,
+    PRIMARY KEY (shop_id, product_id, term, reference_id),
+    FOREIGN KEY(reference_id) REFERENCES harness_references (id)
+);
 
 CREATE TABLE harness_demonstrations (
     id VARCHAR(32) NOT NULL,

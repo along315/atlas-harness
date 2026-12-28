@@ -15,6 +15,13 @@
 | GET | `/api/demonstrations/{demo_id}` | 按示范标识字符串、Session 和 Actor 返回完整版本字典，不可见抛 404 |
 | POST | `/api/demonstrations/{demo_id}/versions` | 按字符串标识、Edit、Session 和 Actor 追加草稿，返回详情字典，版本冲突或违规抛 409、422 |
 | POST | `/api/demonstrations/{demo_id}/review` | 按标识字符串、Review、Session 和主管 Actor 审批或回退，返回详情字典，非法状态抛 409、422 |
+| GET | `/api/local/products` | 用 session（Session）分页返回 me（Actor）本店商品 dict，offset 和 limit 为整数偏移及页长，数据库异常向上传递 |
+| POST | `/api/local/products` | 将 data（ProductInput）登记到 me（Actor）的店铺，session 为 Session，返回商品 dict，危险内容或重复编号抛 422、409 |
+| PUT | `/api/local/products/{product_id}` | 以 product_id（str）和 data（ProductChange）更新 me（Actor）本店商品，session 为 Session，返回 dict，越权、冲突或内容错误抛 404、409、422 |
+| GET | `/api/local/products/{product_id}/references` | 以 product_id（str）、session（Session）和 me（Actor）分页查询当前版本，offset、limit 为整数，返回 dict，商品不可见抛 404 |
+| POST | `/api/local/products/{product_id}/references` | 使用 product_id（str）、data（KnowledgeInput）、session（Session）及 me（Actor）新增问题，返回 dict，错误抛 404、409 或 422 |
+| PUT | `/api/local/products/{product_id}/references/{reference_id}` | 按 product_id 及 reference_id（字符串）修订知识，data 为 KnowledgeChange，session 为 Session，me 为 Actor，返回 dict，错误抛 404、409 或 422 |
+| GET | `/api/local/products/{product_id}/references/{reference_id}/history` | 按商品与知识字符串、Session 及 Actor 查本店历史，offset 与 limit 为整数，返回版本列表 dict，不可见抛 404 |
 | GET | `/api/runtime` | 按当前 Actor 返回适配模式、预算与可见工具的字典，错误配置抛 503 |
 | GET | `/api/runtime/ready` | 依据当前 Actor 检查必需适配器的店铺绑定，返回配置就绪字典，缺少依赖抛 503 |
 | GET | `/api/runs` | 按整数页长和偏移、可选追踪串、Session 及 Actor 返回本店运行列表字典，数据库错误向上传递 |

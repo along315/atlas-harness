@@ -14,6 +14,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session
 
 from .core import Actor, SessionLocal, audit
+from .harness_catalog import find_product
 from .harness_providers import Call, Decision, ProviderFailure, intents, provider_for, transcript
 from .harness_store import Demonstration, Reference, Run, Ticket, now, uid
 from .harness_tools import Context, IDENTIFIER, NOTES, Observation, REGISTRY, invoke, parse, safety
@@ -87,6 +88,11 @@ def current_sources(session: Session, run: Run) -> bool:
         elif ((kind == "knowledge" and run.config["knowledge"] == "local") or
               (kind in {"image", "video"} and run.config["assets"] == "local")):
             local[source["id"]] = source["version"]
+    # 目录下架、重新启用或改名都会改变修订号。在终态事务内锁定商品，防止在途模型引用旧上下文。
+    if local or (run.config["knowledge"] == run.config["assets"] == "local" and "local_revision" in run.config):
+        product = find_product(session, run.shop_id, run.product_id, lock=True)
+        if not product or not product.enabled or product.revision != run.config.get("local_revision", product.revision):
+            return False
     if local:
         refs = session.execute(select(Reference.id, Reference.version).where(
             Reference.shop_id == run.shop_id, Reference.product_id == run.product_id,

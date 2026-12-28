@@ -2,12 +2,18 @@
 
 | 验收项 | 结果及可复验入口 |
 |---|---|
-| 隔离业务回归 | Python 3.12 的 `python -m pytest -q` 通过 97 项，4 项按环境开关跳过。跳过项未计入通过数 |
+| 隔离业务回归 | Python 3.12 的 `python -m pytest -q` 通过 114 项，4 项按环境开关跳过。跳过项未计入通过数 |
 | 前端 | Node.js 22 的 `npm run build` 已完成 TypeScript 检查与 Vite 构建 |
 | 数据库 | 在独立 PostgreSQL 17 + pgvector 空库执行 [ddl.sql](../versions/f-261228-atlas-harness/ddl.sql)，关闭自动建表，再运行 `python -m app.schema_check` 与合成数据初始化 |
 | 容器安装 | 在新目录运行脚本的 offline 配置、构建、健康检查、样本初始化、两店登录与登出校验，随后停机保留卷 |
 | 页面 | Chrome 实际操作，录制时间 2026-12-28 02:41:06 UTC，成片 24.44 秒。见[录屏](media/walkthrough.mp4)与[复验脚本](../e2e/README.md) |
 | 模型 | 通用适配器的常规测试使用隔离进程和本机 HTTP 回环。共享适配器另以本机 Ollama 验证文本、结构化 JSON 和工具往返。未用外部商业密钥 |
+
+## 不导入样本的独立实例
+
+使用全新临时 SQLite 库，按 `app.bootstrap --username owner --role admin --shop independent` 的账号创建路径初始化，传入显示名及随机口令，未调用 `--seed`。在同源 HTTP 回环地址用 Chrome 登录并检查空目录，登记 `PACK-ORCHID`，新增和修订知识，确认历史版本和第二版引用，最后停用商品。1440×940 桌面可完成流程，390×844 下目录页无水平溢出。见[知识历史](media/local-catalog.png)与[调试结果](media/local-answer.png)。
+
+上述页面测试使用离线规则和合成内容，验证了首次账号与自建资料路径。未以该页面测试验证外部模型效果或生产并发。[目录专项测试](../tests/test_domain_catalog.py)还覆盖同店重复、跨店同码、未授权角色、草稿与下架、过期版本、运行中撤回和对端拒绝时禁止回退。完整录屏另需按[联调说明](https://github.com/along315/atlas-advisor/tree/f-261228-atlas-advisor/integration)配置 P02 知识和 P08 真实媒体。
 
 ## 专项证据
 

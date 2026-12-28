@@ -48,9 +48,12 @@ def test_multi_tool_observations_keep_unique_ids(client: TestClient, session: Se
 
 
 def test_only_reviewed_demo_resolves_repeat_question(
-    client: TestClient, operator_client: TestClient, reviewer_client: TestClient, other_client: TestClient
+    client: TestClient, operator_client: TestClient, reviewer_client: TestClient, other_client: TestClient, session: Session
 ) -> None:
-    """检验示范草稿与审批锁。参数为甲店管理员、运营、审核员及乙店管理员客户端。无返回值，断言失败抛 AssertionError。"""
+    """检验示范草稿与审批锁。参数为甲店管理员、运营、审核员及乙店管理员客户端和隔离 Session。无返回值，断言失败抛 AssertionError。"""
+    # 运行前显式登记演示商品，签证问题在其已审知识中没有匹配项。
+    seed(session, "shop-a")
+    session.commit()
     question = "能代办签证吗？"
     first = client.post("/api/runs", json={"session_id": "qa-unanswered", "message": question}).json()
     assert first["status"] == "handoff"

@@ -127,7 +127,7 @@ class Term(Base):
 
 
 class Reference(Base):
-    """隔离演示库中的已审说明和媒体索引，实际发布环境可切换为远端检索。"""
+    """保存本店知识的当前版本和演示媒体索引，远端检索不读取这里的资料。"""
 
     __tablename__ = "harness_references"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)

@@ -14,7 +14,8 @@ from sqlalchemy import select
 
 from .core import Actor, SessionLocal, peer
 from .harness_experts import Input, PRODUCT_PATTERN, find_experience
-from .harness_providers import Call, EXAMPLES, intents
+from .harness_catalog import find_product, match_reference
+from .harness_providers import Call, intents
 from .harness_store import Reference, Run, UNSAFE, scrub
 
 READ_ROLES = frozenset({"visitor", "service", "agent", "operator", "reviewer", "admin"})
@@ -191,14 +192,19 @@ def lookup(ctx: Context, media: bool) -> Observation:
         return checked_peer(ctx, media)
     kinds = ctx.labels & {"image", "video"} if media else {"knowledge"}
     with SessionLocal() as session:
-        refs = session.scalars(select(Reference).where(
-            Reference.shop_id == ctx.me.shop_id, Reference.product_id == ctx.product,
-            Reference.kind.in_(kinds), Reference.approved.is_(True),
-        ).order_by(Reference.key).limit(10))
+        product = find_product(session, ctx.me.shop_id, ctx.product)
+        if not product or not product.enabled:
+            return Observation("no_match")
+        if media:
+            refs = session.scalars(select(Reference).where(
+                Reference.shop_id == ctx.me.shop_id, Reference.product_id == ctx.product,
+                Reference.kind.in_(kinds), Reference.approved.is_(True),
+            ).order_by(Reference.key).limit(10))
+        else:
+            match = match_reference(session, ctx.me.shop_id, ctx.product, ctx.query)
+            refs = [match] if match else []
         result = []
         for ref in refs:
-            if not media and not any(word in ctx.query.lower() for word in EXAMPLES["knowledge"]):
-                continue
             if UNSAFE.search(ref.text) or "〔已隐去〕" in scrub(ref.text):
                 return Observation("unsafe")
             entry = dict(id=ref.id, text=ref.text, product_id=ref.product_id, kind=ref.kind, version=ref.version)

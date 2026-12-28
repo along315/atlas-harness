@@ -3,6 +3,7 @@ import { Activity, ArrowRight, BookOpenCheck, Boxes, Braces, ChevronRight, Circl
 import { api, type User } from './api'
 import { Workspace, Reading, date, post, requestId, useAction, useResource, type List, type MenuItem } from './RuntimeKit'
 import { Expertise } from './Expertise'
+import { Catalog } from './Catalog'
 import './atlas.css'
 import './product.css'
 
@@ -101,17 +102,18 @@ function Trace({ run }: { run: Run }) {
   </div>
 }
 
-type DebugProps = { runtime?: Runtime; runId: string; openRun: (id: string) => void; openTicket?: (id: string) => void; history: Run[] }
+type Draft = { product: string; question: string }
+type DebugProps = { runtime?: Runtime; runId: string; openRun: (id: string) => void; openTicket?: (id: string) => void; history: Run[]; draft?: Draft }
 
 /** 调试单次运行。参数为运行时配置、记录、历史及跳转方法，返回调试台元素，接口异常交由状态栏提示。 */
-function Debug({ runtime, runId, openRun, openTicket, history }: DebugProps) {
+function Debug({ runtime, runId, openRun, openTicket, history, draft }: DebugProps) {
   const selected = useResource<Run>(runId ? '/api/runs/' + encodeURIComponent(runId) : '')
   const run = selected.data
   const action = useAction()
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(draft?.question ?? '')
   const [limit, setLimit] = useState('')
   const [session, setSession] = useState('')
-  const [product, setProduct] = useState('TRAVEL-01')
+  const [product, setProduct] = useState(draft?.product ?? '')
   const request = useRef({ fingerprint: '', id: '' })
   const running = live(run?.status)
   const busy = action.busy || running
@@ -135,7 +137,7 @@ function Debug({ runtime, runId, openRun, openTicket, history }: DebugProps) {
   /** 选择一条可编辑示例。参数为示例与下标，返回按钮元素，无异常。 */
   function sample(item: (typeof suggestions)[number], index: number) {
     /** 填入问题并调整预算。无参数、返回值和异常。 */
-    function choose() { setMessage(item.text); setLimit(index === 2 ? '1' : '') }
+    function choose() { setMessage(item.text); if (!product.trim()) setProduct('TRAVEL-01'); setLimit(index === 2 ? '1' : '') }
     return <button key={item.label} className="small" type="button" onClick={choose}>{item.label}</button>
   }
   /** 发起后台运行，重试同一输入沿用请求与会话。无参数，返回 Promise<void>，失败向操作栏抛出接口异常。 */
@@ -286,13 +288,18 @@ export default function Product({ user }: { user: User }) {
   const [page, setPage] = useState('运行调试')
   const [runId, setRun] = useState('')
   const [ticketId, setTicket] = useState('')
+  const [draft, setDraft] = useState<Draft>()
   const runtime = useResource<Runtime>('/api/runtime')
   const records = useResource<List<Run>>(page === '运行调试' && !runId ? '/api/runs?limit=30' : '')
   const expert = ['operator','agent','reviewer','admin'].includes(user.role)
   const menu: MenuItem[] = [{ title:'运行调试', icon:Workflow, group:'运行工作台' }, { title:'运行记录', icon:History }, { title:'工具注册表', icon:Boxes }]
   if (expert) menu.push({ title:'转人工工单', icon:FileQuestion, group:'专家协作' }, { title:'专家示范', icon:BookOpenCheck })
+  const localAdmin = user.role === 'admin' && runtime.data?.knowledge === 'local'
+  if (localAdmin) menu.push({title:'商品与知识', icon:Boxes, group:'本店资料'})
   /** 切换主菜单，清除旧的定向定位。参数为页面名称字符串，无返回值和异常。 */
-  function navigate(title: string) { setPage(title); setTicket('') }
+  function navigate(title: string) { setPage(title); setTicket(''); setDraft(undefined) }
+  /** 将已发布资料的商品编码和问题（字符串）送入调试表单，不自动提交，无返回值或异常。 */
+  function debug(product:string, question:string) { setRun(''); setDraft({product,question}); setPage('运行调试') }
   /** 打开已有记录。参数为运行编号字符串，无返回值和异常。 */
   function openRun(id: string) { setRun(id); setPage('运行调试') }
   /** 定位转人工记录。参数为工单编号字符串，无返回值和异常。 */
@@ -302,7 +309,8 @@ export default function Product({ user }: { user: User }) {
     <Reading state={runtime}/><Reading state={records}/>
     {runtime.data?.ready === false && page === '运行调试' && <div className="notice warning between">
       <span>本店配置缺失 · {runtime.data.missing.join('、')}</span><button className="small" onClick={runtime.refresh}>重新检查</button></div>}
-    {page === '运行调试' && <Debug runtime={runtime.data} runId={runId} openRun={openRun} openTicket={expert ? openTicket : undefined} history={records.data?.items ?? []}/>}
+    {page === '运行调试' && <Debug draft={draft} runtime={runtime.data} runId={runId} openRun={openRun} openTicket={expert ? openTicket : undefined} history={records.data?.items ?? []}/>}
+    {localAdmin && page === '商品与知识' && <Catalog debug={debug}/>}
     {page === '运行记录' && <Records openRun={openRun} admin={user.role === 'admin'}/>}
     {page === '工具注册表' && runtime.data && <Registry runtime={runtime.data} refresh={runtime.refresh}/>}
     {expert && ['转人工工单','专家示范'].includes(page) && <Expertise page={page} setPage={navigate} ticketId={ticketId} openRun={openRun} review={['reviewer','admin'].includes(user.role)}/>}

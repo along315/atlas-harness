@@ -11,7 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import harness_experts
+from . import harness_catalog, harness_experts
 from .core import Actor, actor, audit, db, peer, require
 from .harness_experts import Input, PRODUCT_PATTERN
 from .harness_loop import QUEUE_TTL_MS, execute
@@ -21,6 +21,7 @@ from .harness_tools import NOTES, REGISTRY
 
 router = APIRouter()
 router.include_router(harness_experts.router)
+router.include_router(harness_catalog.router)
 HANDLE = r"^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$"
 TERMINAL = ("completed", "handoff", "cancelled")
 
@@ -40,6 +41,8 @@ def seed(session: Session, shop_id: str) -> None:
     """向 Session 按店铺标识字符串幂等插入已审合成索引，无返回，数据库异常由外层事务处理。"""
     if shop_id not in {"shop-a", "shop-b"}:
         return
+    if not harness_catalog.find_product(session, shop_id, "TRAVEL-01"):
+        session.add(harness_catalog.LocalProduct(shop_id=shop_id, product_id="TRAVEL-01", title="远行服务包"))
     count = "两" if shop_id == "shop-a" else "一"
     samples = [
         ("guide", "knowledge", f"远行服务包附{count}份使用指南。", True),
@@ -52,8 +55,13 @@ def seed(session: Session, shop_id: str) -> None:
     )))
     for key, kind, text, approved in samples:
         if key not in existing:
-            session.add(Reference(shop_id=shop_id, product_id="TRAVEL-01", key=key,
-                                  kind=kind, text=text, approved=approved))
+            row = Reference(id=uid(), shop_id=shop_id, product_id="TRAVEL-01", key=key,
+                            kind=kind, text=text, approved=approved, version=1)
+            session.add(row)
+            if kind == "knowledge":
+                session.flush()
+                question = "远行服务包附几份使用指南？" if approved else "已撤回的指南说明"
+                harness_catalog.append_edition(session, row, question, "seed")
     session.flush()
 
 
@@ -153,13 +161,15 @@ def start(data: RunInput, background_tasks: BackgroundTasks, session: Session = 
                                   Run.request_id == data.request_id)
     existing = session.scalar(key_query)
     if not existing:
-        if settings["knowledge"] == settings["assets"] == "local":
-            known = session.scalar(select(Reference.id).where(Reference.shop_id == me.shop_id,
-                                   Reference.product_id == data.product_id, Reference.approved.is_(True)).limit(1))
-            if not known and data.product_id != "TRAVEL-01":
+        if "local" in {settings["knowledge"], settings["assets"]}:
+            product = harness_catalog.find_product(session, me.shop_id, data.product_id)
+            if product and product.enabled:
+                settings["local_revision"] = product.revision
+            elif settings["knowledge"] == settings["assets"] == "local":
+                # 本地商品即使没有已审知识也可走工单。空库和已停用商品均不能靠样本编号绕过登记。
                 audit(session, me, "harness.access.denied", "product")
                 session.commit()
-                raise HTTPException(404, "本店未登记此商品")
+                raise HTTPException(404, "本店未登记或已停用此商品")
         # 只带入同一调用者上一轮的意图，商品切换时清空。历史答复、金额和来源不进入模型输入。
         previous = session.scalar(select(Run).where(
             Run.shop_id == me.shop_id, Run.user_id == me.user_id, Run.session_id == data.session_id,

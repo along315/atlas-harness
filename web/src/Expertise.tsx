@@ -35,7 +35,7 @@ function Create({ ticket, created }: { ticket?: Ticket; created: (id: string) =>
   }
   return <form className="stack" onSubmit={submit}>
     <h2><NotebookPen size={18}/> {ticket ? '补录专家示范' : '新增专家示范'}</h2>
-    <label>商品编码<input name="product" required defaultValue={ticket?.product_id ?? 'TRAVEL-01'} readOnly={!!ticket} maxLength={64}/></label>
+    <label>商品编码<input name="product" required defaultValue={ticket?.product_id ?? ''} readOnly={!!ticket} maxLength={64}/></label>
     <label>问题<textarea name="question" minLength={2} maxLength={800} required defaultValue={ticket?.question} readOnly={!!ticket} rows={2}/></label>
     <label>参考答案<textarea name="answer" minLength={2} maxLength={600} required rows={3} placeholder="输入可复用的答复，不包含报价或敏感信息"/></label>
     <label>示范原因<textarea name="reason" minLength={2} maxLength={400} required rows={2} placeholder="说明如何判断和处理同类问题"/></label>
